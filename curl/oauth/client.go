@@ -6,7 +6,7 @@ import (
 	"time"
 	"context"
 	"net/url"
-	"github.com/clarkk/go-util/call"
+	"github.com/clarkk/go-util/curl"
 )
 
 const (
@@ -25,7 +25,7 @@ type (
 	
 	Client struct {
 		config		Config
-		http		*call.Client
+		http		*curl.Client
 		
 		lock		sync.Mutex
 		token		Token
@@ -38,7 +38,7 @@ type (
 func NewClient(config Config, timeout int) *Client {
 	return &Client{
 		config:	config,
-		http:	call.NewClient(config.Token_url, timeout),
+		http:	curl.NewClient(config.Token_url, timeout),
 	}
 }
 
@@ -73,11 +73,11 @@ func (c *Client) client_credentials(ctx context.Context) (Token, error){
 		in.Set("scope", c.config.Scope)
 	}
 	
-	var opts []call.Option
+	var opts []curl.Option
 	
 	switch c.config.Auth_method {
 	case AUTH_BASIC:
-		opts = append(opts, call.Option_basic_auth(
+		opts = append(opts, curl.Option_basic_auth(
 			url.QueryEscape(c.config.Client_id)+":"+url.QueryEscape(c.config.Client_secret),
 		))
 		
