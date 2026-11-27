@@ -79,12 +79,16 @@ func (c *Client) Send(ctx context.Context, uri string, in, out any, opts ...Opti
 	return response(res, out)
 }
 
-func (c *Client) Send_raw(ctx context.Context, uri string, in any, opts ...Option) (*http.Response, error){
+func (c *Client) Send_raw(ctx context.Context, uri string, in any, opts ...Option) (*http.Request, *http.Response, error){
 	req, err := c.request(ctx, uri, in, opts...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return c.do(req)
+	res, err := c.do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	return req, res, nil
 }
 
 func (c *Client) request(ctx context.Context, uri string, in any, opts ...Option) (*http.Request, error){
