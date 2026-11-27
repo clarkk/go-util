@@ -72,15 +72,31 @@ func (c *Client) Verbose(){
 }
 
 func (c *Client) Send(ctx context.Context, uri string, in, out any, opts ...Option) (int, http.Header, error){
-	method, content_type, body, err := c.payload(in)
+	res, err := c.Send_raw(ctx, uri, in, opts...)
 	if err != nil {
 		return 0, nil, err
+	}
+	return response(res, out)
+}
+
+func (c *Client) Send_raw(ctx context.Context, uri string, in any, opts ...Option) (*http.Response, error){
+	req, err := c.request(ctx, uri, in, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return c.do(req)
+}
+
+func (c *Client) request(ctx context.Context, uri string, in any, opts ...Option) (*http.Request, error){
+	method, content_type, body, err := payload(in)
+	if err != nil {
+		return nil, err
 	}
 	
 	url := "https://"+c.endpoint+uri
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	
 	req.Header.Set("Accept", TYPE_JSON)
@@ -96,10 +112,10 @@ func (c *Client) Send(ctx context.Context, uri string, in, out any, opts ...Opti
 		opt(req)
 	}
 	
-	return c.request(req, out)
+	return req, nil
 }
 
-func (c *Client) request(req *http.Request, out any) (int, http.Header, error){
+func (c *Client) do(req *http.Request) (*http.Response, error){
 	if c.verbose {
 		dump, err := httputil.DumpRequestOut(req, true)
 		if err != nil {
@@ -109,15 +125,16 @@ func (c *Client) request(req *http.Request, out any) (int, http.Header, error){
 		}
 	}
 	
-	res, err := c.http_client.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
+	return c.http_client.Do(req)
+}
+
+func response(res *http.Response, out any) (int, http.Header, error){
 	defer func(){
 		io.Copy(io.Discard, res.Body)
 		res.Body.Close()
 	}()
 	
+	req			:= res.Request
 	header		:= res.Header
 	status		:= res.StatusCode
 	
@@ -184,7 +201,7 @@ func (c *Client) request(req *http.Request, out any) (int, http.Header, error){
 	return status, header, nil
 }
 
-func (c *Client) payload(in any) (string, string, io.Reader, error){
+func payload(in any) (string, string, io.Reader, error){
 	if in == nil {
 		return http.MethodGet, "", nil, nil
 	}
