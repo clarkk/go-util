@@ -72,7 +72,7 @@ func (c *Client) Verbose(){
 }
 
 func (c *Client) Send(ctx context.Context, uri string, in, out any, opts ...Option) (int, http.Header, error){
-	res, err := c.Send_raw(ctx, uri, in, opts...)
+	_, res, err := c.Send_raw(ctx, uri, in, opts...)
 	if err != nil {
 		return 0, nil, err
 	}
