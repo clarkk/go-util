@@ -129,7 +129,21 @@ func (c *Client) do(req *http.Request) (*http.Response, error){
 		}
 	}
 	
-	return c.http_client.Do(req)
+	res, err := c.http_client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	
+	if c.verbose {
+		dump, err := httputil.DumpResponse(res, true)
+		if err != nil {
+			log.Printf("HTTP response error: %v", err)
+		} else {
+			log.Printf("HTTP response:\n%s", dump)
+		}
+	}
+	
+	return res, nil
 }
 
 func response(res *http.Response, out any) (int, http.Header, error){
