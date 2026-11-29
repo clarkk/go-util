@@ -1,7 +1,6 @@
 package sess
 
 import (
-	"log"
 	"net/url"
 	"net/http"
 	"github.com/clarkk/go-util/hash"
@@ -34,13 +33,11 @@ func Verify_CSRF(r *http.Request) bool {
 	}
 	
 	header_csrf := r.Header.Get(CSRF_HEADER)
-	log.Println("csrf header:", header_csrf)
 	if header_csrf == "" {
 		return false
 	}
 	
 	token := s.csrf_token()
-	log.Println("csrf token:", token)
 	if token == "" || token != header_csrf {
 		return false
 	}
