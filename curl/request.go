@@ -68,7 +68,7 @@ func Option_cookie(key, value string) Option {
 
 func NewClient(endpoint string, timeout int, opts ...Option) *Client {
 	return &Client{
-		endpoint:	endpoint,
+		endpoint:	strings.TrimRight(endpoint, "/"),
 		http_client: &http.Client{
 			Timeout: time.Duration(timeout) * time.Second,
 		},
@@ -100,14 +100,20 @@ func (c *Client) Send_raw(ctx context.Context, uri string, in any, opts ...Optio
 	return req, res, nil
 }
 
+func (c *Client) Endpoint_URL(uri string) string {
+	if uri == "" {
+		return "https://"+c.endpoint
+	}
+	return "https://"+c.endpoint+"/"+strings.TrimLeft(uri, "/")
+}
+
 func (c *Client) request(ctx context.Context, uri string, in any, opts ...Option) (*http.Request, error){
 	method, content_type, body, err := payload(in)
 	if err != nil {
 		return nil, err
 	}
 	
-	url := "https://"+c.endpoint+uri
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	req, err := http.NewRequestWithContext(ctx, method, c.Endpoint_URL(uri), body)
 	if err != nil {
 		return nil, err
 	}
