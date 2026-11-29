@@ -102,7 +102,6 @@ func (c *Client) Send_raw(ctx context.Context, uri string, in any, opts ...Optio
 
 func (c *Client) Endpoint_URL(uri string) string {
 	url := "https://"+c.endpoint
-	
 	if uri == "" {
 		return url
 	}
