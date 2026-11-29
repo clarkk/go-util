@@ -101,10 +101,11 @@ func (c *Client) Send_raw(ctx context.Context, uri string, in any, opts ...Optio
 }
 
 func (c *Client) Endpoint_URL(uri string) string {
+	url := "https://"+c.endpoint
 	if uri == "" {
-		return "https://"+c.endpoint
+		return url
 	}
-	return "https://"+c.endpoint+"/"+strings.TrimLeft(uri, "/")
+	return url+"/"+strings.TrimLeft(uri, "/")
 }
 
 func (c *Client) request(ctx context.Context, uri string, in any, opts ...Option) (*http.Request, error){
