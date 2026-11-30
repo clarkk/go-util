@@ -25,6 +25,7 @@ var (
 
 type (
 	Session struct {
+		sid			string
 		closed 		bool
 		w 			http.ResponseWriter
 		r 			*http.Request
@@ -38,11 +39,6 @@ type (
 		lock 		sync.Mutex
 		expires 	int64
 		data 		session_data
-	}
-	
-	session_data struct {
-		Keys		map[string]any	`json:"keys"`
-		Csrf_token	string			`json:"csrf_token"`
 	}
 	
 	ctx_key 		string
@@ -136,11 +132,13 @@ func (s *Session) Regenerate(){
 	ctx := context.Background()
 	
 	//	Delete session
-	p.delete(s.sess.sid)
-	go delete_remote_session(ctx, s.sess.sid)
+	delete_remote_session(ctx, s.sess.sid)
+	p.delete(s.sid)
 	
 	//	Regenerate sid and update session
-	s.sess.sid = set_cookie(s.w)
+	s.sid = set_cookie(s.w)
+	s.sess.sid = s.sid
+	
 	p.set(s.sess.sid, s.sess)
 	go update_remote_session(ctx, s.sess)
 }
@@ -151,7 +149,7 @@ func (s *Session) Sid() string {
 		panic("Can not fetch session id on a closed session")
 	}
 	
-	return s.sess.sid
+	return s.sid
 }
 
 //	Check if session data is empty
@@ -166,7 +164,7 @@ func (s *Session) Closed() bool {
 
 //	Get session data
 func (s *Session) Data() map[string]any {
-	return copy_data(s.data.Keys)
+	return s.data.copy().Keys
 }
 
 //	Write session data
@@ -175,18 +173,25 @@ func (s *Session) Write(data map[string]any){
 		panic("Can not write to closed session")
 	}
 	
-	copied := copy_data(data)
-	
-	s.data.Keys			= copied
-	s.sess.data.Keys	= copied
+	s.data.Keys	= data
+	s.data		= s.data.copy()
 }
 
 //	Re-open session, write and close
 func (s *Session) Write_back(data map[string]any) error {
-	sess, expired := p.get(s.sess.sid);
+	if !s.Closed() {
+		return fmt.Errorf("Session is not closed")
+	}
+	
+	if s.sid == "" {
+		return fmt.Errorf("Session destroyed")
+	}
+	
+	sess, expired := p.get(s.sid)
 	if sess == nil || expired {
 		return fmt.Errorf("Session expired")
 	}
+	defer sess.lock.Unlock()
 	
 	//	Write
 	for k, v := range data {
@@ -194,18 +199,14 @@ func (s *Session) Write_back(data map[string]any) error {
 		sess.data.Keys[k]	= v
 	}
 	
-	//	Close
-	sess.lock.Unlock()
-	go update_remote_session(context.Background(), sess)
+	update_remote_session(context.Background(), sess)
 	
 	return nil
 }
 
 //	Close session for further writes and release read lock
 func (s *Session) Close(){
-	if s.close() {
-		go update_remote_session(context.Background(), s.sess)
-	}
+	s.close()
 }
 
 //	Destroy and delete session
@@ -221,12 +222,14 @@ func (s *Session) Destroy(){
 	s.data.Csrf_token	= ""
 	
 	//	Delete session
-	p.delete(s.sess.sid)
-	go delete_remote_session(context.Background(), s.sess.sid)
+	delete_remote_session(context.Background(), s.sid)
+	p.delete(s.sid)
+	
 	serv.Delete_cookie(s.w, session_cookie_name)
 	serv.Delete_cookie(s.w, csrf_token)
 	
-	s.sess = nil
+	s.sid	= ""
+	s.sess	= nil
 }
 
 func (s *Session) csrf_token() string {
@@ -239,8 +242,12 @@ func (s *Session) close() bool {
 	}
 	defer s.sess.lock.Unlock()
 	
+	//	Commit session data
+	s.sess.data = s.data.copy()
 	s.closed	= true;
-	s.data.Keys	= copy_data(s.data.Keys)
+	
+	update_remote_session(context.Background(), s.sess)
+	
 	return true
 }
 
@@ -281,9 +288,15 @@ func fetch_session(ctx context.Context, sid string) (*session, error){
 		//	Copy and use remote session
 		s := create_session(sid)
 		if err := json.Unmarshal([]byte(remote), &s.data); err != nil {
+			p.delete(sid)
 			s.lock.Unlock()
 			panic("Session remote fetch JSON decode: "+err.Error())
 		}
+		
+		if s.data.Keys == nil {
+			s.data.Keys = map[string]any{}
+		}
+		
 		return s, nil
 	}
 	
@@ -312,17 +325,10 @@ func delete_remote_session(ctx context.Context, sid string){
 	}
 }
 
-func copy_data(data map[string]any) map[string]any {
-	copied := make(map[string]any, len(data))
-	for k, v := range data {
-		copied[k] = v
-	}
-	return copied
-}
-
 func wrap_session(s *session) *Session {
 	return &Session{
-		data:	s.data,
+		sid:	s.sid,
+		data:	s.data.copy(),
 		sess:	s,
 	}
 }
