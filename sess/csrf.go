@@ -59,9 +59,9 @@ func (s *Session) Generate_CSRF(){
 }
 
 func (s *Session) generate_CSRF() (token string){
-	token = hash.SHA256([]byte(s.sess.sid+uuid_string())).Hex()
-	s.data.Csrf_token		= token
-	s.sess.data.Csrf_token	= token
+	token = hash.SHA256([]byte(s.sid+uuid_string())).Hex()
+	s.changed			= true
+	s.data.Csrf_token	= token
 	return
 }
 

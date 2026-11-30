@@ -1,10 +1,22 @@
 package sess
 
-import "sync"
+import (
+	"sync"
+	"golang.org/x/sync/singleflight"
+)
 
 type pool struct {
-	lock 			sync.RWMutex
-	sessions 		sessions
+	lock 		sync.RWMutex
+	sessions 	sessions
+	flight		singleflight.Group
+}
+
+func (p *pool) exists(sid string) bool {
+	p.lock.RLock()
+	defer p.lock.RUnlock()
+	
+	_, ok := p.sessions[sid]
+	return ok
 }
 
 func (p *pool) get(sid string) (*session, bool){

@@ -86,8 +86,14 @@ func Hset(ctx context.Context, key string, values any, expire int) error {
 	return err
 }
 
-func Expire(ctx context.Context, key string, expire int) error {
-	return client.Expire(ctx, key, time_expire(expire)).Err()
+func Expire(ctx context.Context, key string, expire int) (not_found bool, err error){
+	var ok bool
+	ok, err = client.Expire(ctx, key, time_expire(expire)).Result()
+	if err == nil && !ok {
+		err = redis.Nil
+	}
+	not_found = not_found_error(err)
+	return
 }
 
 //	Delete hash

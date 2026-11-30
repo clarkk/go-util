@@ -8,7 +8,6 @@ import (
 	"uuid"
 	"context"
 	"net/http"
-	"encoding/json/v2"
 	"github.com/clarkk/go-util/rdb"
 	"github.com/clarkk/go-util/serv"
 )
@@ -27,18 +26,11 @@ type (
 	Session struct {
 		sid			string
 		closed 		bool
+		changed		bool
 		w 			http.ResponseWriter
 		r 			*http.Request
 		data 		session_data
 		sess 		*session
-	}
-	
-	sessions 		map[string]*session
-	session struct {
-		sid 		string
-		lock 		sync.Mutex
-		expires 	int64
-		data 		session_data
 	}
 	
 	ctx_key 		string
@@ -131,16 +123,16 @@ func (s *Session) Regenerate(){
 	
 	ctx := context.Background()
 	
-	//	Delete session
-	delete_remote_session(ctx, s.sess.sid)
-	p.delete(s.sid)
+	s.delete()
 	
 	//	Regenerate sid and update session
 	s.sid = set_cookie(s.w)
 	s.sess.sid = s.sid
 	
-	p.set(s.sess.sid, s.sess)
-	go update_remote_session(ctx, s.sess)
+	p.set(s.sid, s.sess)
+	if err := update_remote_session(ctx, s.sess); err != nil {
+		log.Print(err)
+	}
 }
 
 //	Get session ID
@@ -173,14 +165,49 @@ func (s *Session) Write(data map[string]any){
 		panic("Can not write to closed session")
 	}
 	
+	s.changed	= true
 	s.data.Keys	= data
 	s.data		= s.data.copy()
 }
 
 //	Re-open session, write and close
 func (s *Session) Write_back(data map[string]any) error {
+	return s.write_back(data, true)
+}
+
+//	Close session for further writes and release read lock
+func (s *Session) Close(){
+	s.close(true)
+}
+
+//	Destroy and delete session
+func (s *Session) Destroy(){
+	if s.Closed() {
+		panic("Can not destroy closed session")
+	}
+	
+	defer s.sess.lock.Unlock()
+	defer func(){
+		s.closed			= true
+		s.data.Keys			= nil
+		s.data.Csrf_token	= ""
+		s.sid				= ""
+		s.sess				= nil
+	}()
+	
+	s.delete()
+	
+	serv.Delete_cookie(s.w, session_cookie_name)
+	serv.Delete_cookie(s.w, csrf_token)
+}
+
+func (s *Session) csrf_token() string {
+	return s.data.Csrf_token
+}
+
+func (s *Session) write_back(data map[string]any, remote bool) error {
 	if !s.Closed() {
-		return fmt.Errorf("Session is not closed")
+		panic("Session is not closed")
 	}
 	
 	if s.sid == "" {
@@ -199,130 +226,45 @@ func (s *Session) Write_back(data map[string]any) error {
 		sess.data.Keys[k]	= v
 	}
 	
-	update_remote_session(context.Background(), sess)
+	if remote {
+		if err := update_remote_session(context.Background(), sess); err != nil {
+			log.Print(err)
+		}
+	}
 	
 	return nil
 }
 
-//	Close session for further writes and release read lock
-func (s *Session) Close(){
-	s.close()
-}
-
-//	Destroy and delete session
-func (s *Session) Destroy(){
+func (s *Session) close(remote bool){
 	if s.Closed() {
-		panic("Can not destroy closed session")
+		return
 	}
-	
 	defer s.sess.lock.Unlock()
 	
-	s.closed 			= true;
-	s.data.Keys 		= nil
-	s.data.Csrf_token	= ""
+	s.closed = true;
 	
-	//	Delete session
-	delete_remote_session(context.Background(), s.sid)
+	if s.changed {
+		s.sess.data = s.data.copy()
+	}
+	
+	if remote {
+		ctx := context.Background()
+		
+		if s.changed {
+			if err := update_remote_session(ctx, s.sess); err != nil {
+				log.Print(err)
+			}
+		} else {
+			refresh_remote_session(ctx, s.sess)
+		}
+	}
+}
+
+func (s *Session) delete(){
+	if err := delete_remote_session(context.Background(), s.sid); err != nil {
+		log.Print(err)
+	}
 	p.delete(s.sid)
-	
-	serv.Delete_cookie(s.w, session_cookie_name)
-	serv.Delete_cookie(s.w, csrf_token)
-	
-	s.sid	= ""
-	s.sess	= nil
-}
-
-func (s *Session) csrf_token() string {
-	return s.data.Csrf_token
-}
-
-func (s *Session) close() bool {
-	if s.Closed() {
-		return false
-	}
-	defer s.sess.lock.Unlock()
-	
-	//	Commit session data
-	s.sess.data = s.data.copy()
-	s.closed	= true;
-	
-	update_remote_session(context.Background(), s.sess)
-	
-	return true
-}
-
-func (s *session) reset(){
-	s.expires = expires()
-}
-
-func create_session(sid string) *session {
-	s := &session{
-		sid:		sid,
-		expires:	expires(),
-		data:		session_data{
-			Keys: map[string]any{},
-		},
-	}
-	s.lock.Lock()
-	p.set(sid, s)
-	return s
-}
-
-func fetch_session(ctx context.Context, sid string) (*session, error){
-	//	Get local session
-	s, expired := p.get(sid);
-	if expired {
-		p.delete(sid)
-		return nil, nil
-	}
-	if s != nil {
-		return s, nil
-	}
-	
-	//	Get remote session from Redis
-	remote, not_found, err := rdb.Get(ctx, sid_hash(sid))
-	if err != nil && !not_found {
-		return nil, err
-	}
-	if remote != "" {
-		//	Copy and use remote session
-		s := create_session(sid)
-		if err := json.Unmarshal([]byte(remote), &s.data); err != nil {
-			p.delete(sid)
-			s.lock.Unlock()
-			panic("Session remote fetch JSON decode: "+err.Error())
-		}
-		
-		if s.data.Keys == nil {
-			s.data.Keys = map[string]any{}
-		}
-		
-		return s, nil
-	}
-	
-	return nil, nil
-}
-
-func update_remote_session(ctx context.Context, s *session){
-	defer func(){
-		if r := recover(); r != nil {
-			log.Printf("update_remote_session panic: %v", r)
-		}
-	}()
-	
-	b, err := json.Marshal(s.data)
-	if err != nil {
-		panic("Session remote update JSON encode: "+err.Error())
-	}
-	if err := rdb.Set(ctx, sid_hash(s.sid), string(b), session_expires); err != nil {
-		panic("Session remote update: "+err.Error())
-	}
-}
-
-func delete_remote_session(ctx context.Context, sid string){
-	if err := rdb.Del(ctx, sid_hash(sid)); err != nil {
-		panic("Session remote delete: "+err.Error())
-	}
 }
 
 func wrap_session(s *session) *Session {
