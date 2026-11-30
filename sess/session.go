@@ -214,6 +214,8 @@ func (s *Session) Destroy(){
 		panic("Can not destroy closed session")
 	}
 	
+	defer s.sess.lock.Unlock()
+	
 	s.closed 			= true;
 	s.data.Keys 		= nil
 	s.data.Csrf_token	= ""
@@ -222,11 +224,9 @@ func (s *Session) Destroy(){
 	p.delete(s.sess.sid)
 	go delete_remote_session(context.Background(), s.sess.sid)
 	serv.Delete_cookie(s.w, session_cookie_name)
-	if s.csrf_token() != "" {
-		serv.Delete_cookie(s.w, csrf_token)
-	}
+	serv.Delete_cookie(s.w, csrf_token)
 	
-	s.sess 		= nil
+	s.sess = nil
 }
 
 func (s *Session) csrf_token() string {
@@ -237,9 +237,10 @@ func (s *Session) close() bool {
 	if s.Closed() {
 		return false
 	}
+	defer s.sess.lock.Unlock()
+	
 	s.closed	= true;
 	s.data.Keys	= copy_data(s.data.Keys)
-	s.sess.lock.Unlock()
 	return true
 }
 

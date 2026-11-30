@@ -15,6 +15,16 @@ func (p *pool) get(sid string) (*session, bool){
 		return nil, false
 	}
 	s.lock.Lock()
+	
+	//	Check if session still exists
+	p.lock.RLock()
+	valid := p.sessions[sid] == s
+	p.lock.RUnlock()
+	if !valid {
+		s.lock.Unlock()
+		return nil, false
+	}
+	
 	//	Check if session is expired
 	if time_unix() > s.expires {
 		s.lock.Unlock()
@@ -40,10 +50,17 @@ func (p *pool) purge_expired(){
 		return
 	}
 	defer p.lock.Unlock()
+	
 	time_unix := time_unix()
 	for sid, s := range p.sessions {
+		if !s.lock.TryLock() {
+			continue
+		}
+		
 		if time_unix > s.expires {
 			delete(p.sessions, sid)
 		}
+		
+		s.lock.Unlock()
 	}
 }
