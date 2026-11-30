@@ -16,6 +16,7 @@ var (
 
 func Init_CSRF(token, origin string){
 	parsed_origin, err := url.Parse(origin)
+	
 	if err != nil ||
 		parsed_origin.Scheme == "" ||
 		parsed_origin.Host == "" {
