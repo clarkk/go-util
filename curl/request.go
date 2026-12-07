@@ -34,6 +34,12 @@ type (
 	Option func(*http.Request)
 )
 
+func Option_method(method string) Option {
+	return func(req *http.Request){
+		req.Method = method
+	}
+}
+
 func Option_header(key, value string) Option {
 	return func(req *http.Request){
 		req.Header.Set(key, value)
