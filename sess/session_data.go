@@ -6,7 +6,17 @@ import (
 	"sync"
 	"context"
 	"encoding/json/v2"
+	"encoding/json/jsontext"
 	"github.com/clarkk/go-util/rdb"
+)
+
+var session_json_options = json.WithUnmarshalers(
+	json.UnmarshalFromFunc(func(dec *jsontext.Decoder, v *any) error {
+		if dec.PeekKind() == '[' {
+			*v = []string(nil)
+		}
+		return json.SkipFunc
+	}),
 )
 
 type (
@@ -70,7 +80,7 @@ func fetch_session(ctx context.Context, sid string) (*session, error){
 		s := create_session(sid)
 		defer s.lock.Unlock()
 		
-		if err := json.Unmarshal([]byte(remote), &s.data); err != nil {
+		if err := json.Unmarshal([]byte(remote), &s.data, session_json_options); err != nil {
 			p.delete(sid)
 			return nil, err
 		}
