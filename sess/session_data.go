@@ -4,6 +4,7 @@ import (
 	"log"
 	"fmt"
 	"sync"
+	"errors"
 	"context"
 	"encoding/json/v2"
 	"encoding/json/jsontext"
@@ -15,7 +16,7 @@ var session_json_options = json.WithUnmarshalers(
 		if dec.PeekKind() == '[' {
 			*v = []string(nil)
 		}
-		return json.SkipFunc
+		return errors.ErrUnsupported
 	}),
 )
 
